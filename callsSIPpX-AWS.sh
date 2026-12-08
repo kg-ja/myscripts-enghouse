@@ -20,12 +20,14 @@ uassserverIP=192.168.6.228
 uassserverPort=5060
 
 SBC1UACIP=192.168.2.100
+SBC1UACIPPort=5060
 
 
 SBC1UASIP=192.168.1.100
+SBC1UASIPPort=5060
 
 
-LOG_FILE=/tmp/SIPp_CALLS-$HOST_NAME.log
+LOG_FILE=/tmp/SIPp_CALLS-$HOST_NAME-$(date +"%Y_%m_%d_%I_%M_%p").txt
 
 
 kill_sipp() {
@@ -62,12 +64,12 @@ echo "===The-PID-for-SIpp-is-$PID ===" >> $LOG_FILE
 
 echo "===SIPp-CALLING-SBC28-$SBC1UACIP===" >> $LOG_FILE
 
-./sipp -i $uacserverIP -p $uacserverPort -sf uac_usercalls.xml -nr -m 10 -inf usercalls200.csv -d 55000 -l 15 $SBC1UACIP:5060
+./sipp -i $uacserverIP -p $uacserverPort -sf uac_usercalls.xml -nr -m 10 -inf usercalls200.csv -d 55000 -l 15 $SBC1UACIP:$SBC1UACIPPort
 
 
 sleep 5
 
-./sipp -i $uacserverIP -p $uacserverPort -sf uac_usercalls-emergency.xml -nr -m 8 -inf usercalls13-emergency.csv -d 10000 -l 5 $SBC1UACIP:5060
+./sipp -i $uacserverIP -p $uacserverPort -sf uac_usercalls-emergency.xml -nr -m 8 -inf usercalls13-emergency.csv -d 10000 -l 5 $SBC1UACIP:$SBC1UACIPPort
 
 
 sleep 5
@@ -88,7 +90,7 @@ uas_to_uac_call() {
 cd $DIR
 
 # Launch script in background
-./sipp -sf uas.xml -i $uacserverIP -p 5060 &
+./sipp -sf uas.xml -i $uacserverIP -p $uacserverPort &
 
 # Get its PID for command above
 PID=$!
@@ -98,12 +100,12 @@ echo "===The-PID-for-SIpp-is-$PID ===" >> $LOG_FILE
 
 echo "===SIPp-CALLING-SBC28-$SBC1UASIP===" >> $LOG_FILE
 
-./sipp -i $uassserverIP -p $uassserverPort -sf uac_usercalls.xml -nr -m 15 -inf usercalls200.csv -d 55000 -l 15 $SBC1UASIP:5060
+./sipp -i $uassserverIP -p $uassserverPort -sf uac_usercalls.xml -nr -m 15 -inf usercalls200.csv -d 55000 -l 15 $SBC1UASIP:$SBC1UASIPPort
 
 
 sleep 5
 
-./sipp -i $uassserverIP -p $uassserverPort -sf uac_usercalls-emergency.xml -nr -m 8 -inf usercalls13-emergency.csv -d 10000 -l 5 $SBC1UASIP:5060
+./sipp -i $uassserverIP -p $uassserverPort -sf uac_usercalls-emergency.xml -nr -m 8 -inf usercalls13-emergency.csv -d 10000 -l 5 $SBC1UASIP:$SBC1UASIPPort
 
 
 sleep 5
@@ -151,6 +153,5 @@ uas_to_uac_call
 
 chmod 755 $LOG_FILE
 
-mv $LOG_FILE /tmp/SIPp_CALLS-$HOST_NAME-$(date +"%Y_%m_%d_%I_%M_%p").log
 
 exit 0;

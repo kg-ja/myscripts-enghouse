@@ -15,11 +15,13 @@ uassserverIP=192.168.6.228
 uassserverPort=5060
 
 SBC1UACIP=192.168.2.100
+SBC1UACIPPort=5060
 
 
 SBC1UASIP=192.168.1.100
+SBC1UASIPPort=5060
 
-LOG_FILE=/tmp/SIPp_CALL_LOG_INFO-$HOST_NAME.log
+LOG_FILE=/tmp/SIPp_CALLS-$HOST_NAME-$(date +"%Y_%m_%d_%I_%M_%p").txt
 
 
 echo "==========================SIPp-BASIC-DATA===================================" >> $LOG_FILE
@@ -61,7 +63,7 @@ echo "===The-PID-for-SIpp-is-$PID ===" >> $LOG_FILE
 
 echo "===SIPp-CALLING-SBC IP 192.168.2.100===" >> $LOG_FILE
 
-./sipp -i $uacserverIP -p $uacserverPort -sf uac-2reinv-fax.xml -nr -m 1 -inf usercalls2000.csv -d 10000 -l 1 $SBC1UACIP:5060
+./sipp -i $uacserverIP -p $uacserverPort -sf uac-2reinv-fax.xml -nr -m 1 -inf usercalls2000.csv -d 10000 -l 1 $SBC1UACIP:$SBC1UACIPPort
 
 
 sleep 5
@@ -76,7 +78,7 @@ echo "==========================SIPp-CALL-ENDED-$CURRENT_TIMESTAMP==============
 
 chmod 755 $LOG_FILE
 
-mv $LOG_FILE /tmp/SIPp_CALL_LOG_INFO-$HOST_NAME-$theIPaddress-$(date +"%Y_%m_%d_%I_%M_%p").log
+
 
 exit 0;
 
