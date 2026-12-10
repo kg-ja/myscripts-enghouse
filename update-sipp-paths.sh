@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-sipp_dirs=(/root/sipp-3.7.3 /root/sipp-3.7.7 /src/sipp-3.8.0)
+sipp_dirs=(/root/sipp-3.7.3 /root/sipp-3.7.7 /src/sipp-3.8.0 /root/src/sipp-3.8.0)
 pcap_destination=/home/pcap
 
 if (( EUID != 0 )); then
