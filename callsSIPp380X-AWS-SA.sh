@@ -13,7 +13,7 @@ theIPaddress=$(ip addr show $iface | grep "inet\b" | awk '{print $2}' | cut -d/ 
 DIR=/root/src/sipp-3.8.0/
 
 
-uuacserverIP=192.168.5.5
+uacserverIP=192.168.5.5
 uacserverPort=5060
 
 uassserverIP=192.168.6.228
