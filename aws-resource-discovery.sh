@@ -7,13 +7,18 @@ umask 077
 CURRENT_TIMESTAMP=$(date)
 HOST_NAME=$(hostname)
 theSerial=$(dmidecode -t system 2>/dev/null | grep Serial | awk '{print $3}')
-IP_VM=$(ip addr show eth0 2>/dev/null | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
-IP_HW=$(ip addr show mgmt 2>/dev/null | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
+#IP_VM=$(ip addr show eth0 2>/dev/null | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
+#IP_HW=$(ip addr show mgmt 2>/dev/null | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
+iface=$(ip -o link show | awk -F': ' '$1==2 {print $2}')
+iface2=$(ip -o link show | awk -F': ' '$1==3 {print $2}')
+IP_VM=$(ip addr show $iface | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
+IP_VM2=$(ip addr show $iface2 | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
 
 IP_VM="${IP_VM:-NA}"
-IP_HW="${IP_HW:-NA}"
+IP_VM2="${IP_VM2:-NA}"
 
-LOG_FILE="/tmp/aws-resource-discovery-$HOST_NAME-$IP_VM-$IP_HW-$(date +"%Y_%m_%d_%I_%M_%p").txt"
+
+LOG_FILE="/tmp/aws-resource-discovery-$HOST_NAME-$IP_VM-$IP_VM2-$(date +"%Y_%m_%d_%I_%M_%p").txt"
 
 # ============================================================
 # HARDWARE AND SOFTWARE INFORMATION
