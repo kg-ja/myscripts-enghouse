@@ -10,7 +10,7 @@ YEAR=$(date +"%Y")
 PREV_YEAR=$(date +"%Y" -d "last year")
 theSerial=$(dmidecode -t system | grep Serial | awk '{print $3}')
 
-LOG_FILE=/tmp/ANALYTICS_LOG_INFO-$HOST_NAME.log
+LOG_FILE=/tmp/ANALYTICS_LOG_INFO-$HOST_NAME-$theSerial-$IP_VM-$(date +"%Y_%m_%d_%I_%M_%p").txt
 
 
 hardware_platform()
@@ -590,9 +590,14 @@ clear
 
 chmod 755 $LOG_FILE
 
-mv $LOG_FILE /tmp/ANALYTICS_LOG_INFO-$HOST_NAME-$theSerial-$IP_VM-$(date +"%Y_%m_%d_%I_%M_%p").log
 
-echo "This script has completed, please check /tmp folder for ANALYTICS_LOG_INFO-* log to send to support" 
+
+echo "This script has completed........" 
+echo | tee -a "$LOG_FILE"
+echo | tee -a "$LOG_FILE"
+echo "---------------------------------------------------------------------------------------" | tee -a "$LOG_FILE"
+echo "Log File  : $LOG_FILE" | tee -a $LOG_FILE
+echo "==============================================" | tee -a $LOG_FILE
 
 exit 0;
 
