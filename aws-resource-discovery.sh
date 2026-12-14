@@ -33,7 +33,7 @@ echo "==========================================================================
 echo "Date: $CURRENT_TIMESTAMP"
 echo "Hostname: $HOST_NAME"
 echo "VM MGMT IP: $IP_VM"
-echo "HP Mgmt IP: $IP_HW"
+echo "VM MGMT IP: $IP_VM2"
 echo "---------------------------------------------------------------------------------------"
 echo "HW/VM -SBC-License-Platform-Details"
 
