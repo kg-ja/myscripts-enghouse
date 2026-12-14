@@ -8,10 +8,8 @@ CURRENT_TIMESTAMP=$(date)
 HOST_NAME=$(hostname)
 theSerial=$(dmidecode -t system 2>/dev/null | grep Serial | awk '{print $3}')
 IP_VM=$(ip addr show eth0 2>/dev/null | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
-IP_HW=$(ip addr show mgmt 2>/dev/null | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
 
 IP_VM="${IP_VM:-NA}"
-IP_HW="${IP_HW:-NA}"
 
 LOG_FILE="/tmp/aws-resource-discovery-$HOST_NAME-$IP_VM-$IP_HW-$(date +"%Y_%m_%d_%I_%M_%p").txt"
 
@@ -28,7 +26,6 @@ echo "==========================================================================
 echo "Date: $CURRENT_TIMESTAMP"
 echo "Hostname: $HOST_NAME"
 echo "VM MGMT IP: $IP_VM"
-echo "HP Mgmt IP: $IP_HW"
 echo "---------------------------------------------------------------------------------------"
 echo "HW/VM -SBC-License-Platform-Details"
 
