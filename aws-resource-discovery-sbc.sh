@@ -461,20 +461,21 @@ echo "AWS Region: $REGION"
 echo "Collecting EC2 instance information..."
 ec2_instance >> "$LOG_FILE" 2>&1
 
-echo "Collecting attached network interfaces..."
-network_interfaces >> "$LOG_FILE" 2>&1
+echo "Collecting associated VPC information..."
+vpc_info >> "$LOG_FILE" 2>&1
 
 echo "Collecting associated subnets..."
 subnets >> "$LOG_FILE" 2>&1
+
+echo "Collecting attached network interfaces..."
+network_interfaces >> "$LOG_FILE" 2>&1
+
 
 echo "Collecting associated security groups..."
 security_groups >> "$LOG_FILE" 2>&1
 
 echo "Collecting associated key pair..."
 key_pair >> "$LOG_FILE" 2>&1
-
-echo "Collecting associated VPC information..."
-vpc_info >> "$LOG_FILE" 2>&1
 
 echo "=======================================================================================" >> "$LOG_FILE"
 echo "RESOURCE DISCOVERY FINISHED" >> "$LOG_FILE"
