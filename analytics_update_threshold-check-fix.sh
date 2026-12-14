@@ -18,7 +18,7 @@ theIPaddress=$(ip addr show $iface | grep "inet\b" | awk '{print $2}' | cut -d/ 
 
 
 
-LOG_FILE=/tmp/CLEANDATA-THRESHOLD-UPDATE-$HOST_NAME.log
+LOG_FILE=/tmp/CLEANDATA-THRESHOLD-UPDATE-$HOST_NAME-$(date +"%Y_%m_%d_%I_%M_%p").txt
 
 
 # Function to get server details
@@ -562,13 +562,15 @@ sleep 3
 
 chmod 755 $LOG_FILE
 
-mv $LOG_FILE /tmp/CLEANDATA-THRESHOLD-UPDATE-$HOST_NAME-$(date +"%Y_%m_%d_%I_%M_%p").log
-
 sleep 3
 
 clear
 
-echo "This script has completed, please check /tmp folder for CLEANDATA-THRESHOLD-UPDATE-* log to send to support" 
-
+echo "This script has completed........" 
+echo | tee -a "$LOG_FILE"
+echo | tee -a "$LOG_FILE"
+echo "---------------------------------------------------------------------------------------" | tee -a "$LOG_FILE"
+echo "Log File  : $LOG_FILE" | tee -a $LOG_FILE
+echo "==============================================" | tee -a $LOG_FILE
 
 exit 0;
