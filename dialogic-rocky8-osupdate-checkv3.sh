@@ -1,6 +1,11 @@
 #!/bin/bash
 # Rocky Linux 8 OS update prerequisite check - v1.3
 
+if (( EUID != 0 )); then
+    echo 'ERROR: Run this script as root.'
+    exit 1
+fi
+
 clear
 
 clear 
@@ -13,10 +18,10 @@ theSerial=$(dmidecode -t system | grep Serial | awk '{print $3}')
 IP_VM=$(ip -4 addr show dev eth0 2>/dev/null | awk '/inet / {print $2}' | cut -d/ -f1 | head -n1)
 IP_HW=$(ip -4 addr show dev mgmt 2>/dev/null | awk '/inet / {print $2}' | cut -d/ -f1 | head -n1)
 
-IP_VM="${IP_VM:-N/A}"
-IP_HW="${IP_HW:-N/A}"
+IP_VM="${IP_VM:-NA}"
+IP_HW="${IP_HW:-NA}"
 
-LOG_FILE="/tmp/dialogic-rocky8-osupdate-check-$(hostname)-$(date +%Y%m%d-%H%M%S)-$$.log"
+LOG_FILE="/tmp/dialogic-rocky8-osupdate-check-$(hostname)-${IP_VM}-${IP_HW}-$(date +%Y%m%d-%H%M%S).txt"
 UPLOAD_DIR=/eventdata/dialogic-rocky8-osupdate
 MIN_VERSION=3.9.3-140.0.000
 
@@ -35,26 +40,35 @@ section() { printf '\n%s\n%s\n%s\n' '===========================================
 
 section 'DIALOGIC ROCKY LINUX 8 OS UPDATE - PREREQUISITE CHECK'
 printf 'Hostname: %s\nDate: %s\nLog file: %s\n' "$(hostname)" "$(date)" "$LOG_FILE"
-echo "=======================================================================================" >> "$LOG_FILE"
-echo "Date: $CURRENT_TIMESTAMP" >> "$LOG_FILE"
-echo "Hostname: $HOST_NAME" >> "$LOG_FILE"
-echo "VM MGMT IP: $IP_VM" >> "$LOG_FILE"
-echo "HP Mgmt IP: $IP_HW" >> "$LOG_FILE"
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "HW/VM -SBC-License-Platform-Details" >> $LOG_FILE
-dmidecode -t system | grep Manufacturer >> $LOG_FILE
-dmidecode -t system | grep Product >> $LOG_FILE
-dmidecode -t system | grep Serial >> $LOG_FILE
-dmidecode -t system | grep UUID >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cat /opt/bnet/release_info >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-/opt/bnet/scripts/getVMVSystemInfo >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-if (( EUID != 0 )); then
-    echo 'ERROR: Run this script as root.'
-    exit 1
-fi
+echo "======================================================================================="  >> $LOG_FILE
+echo "Date: $CURRENT_TIMESTAMP"  >> $LOG_FILE
+echo "Hostname: $HOST_NAME" >> $LOG_FILE
+echo "VM MGMT IP: $IP_VM"  >> $LOG_FILE
+echo "HP Mgmt IP: $IP_HW"  >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------"  >> $LOG_FILE
+echo "HW/VM -SBC-License-Platform-Details"  >> $LOG_FILE
+dmidecode -t system | grep Manufacturer  >> $LOG_FILE
+dmidecode -t system | grep Product  >> $LOG_FILE
+dmidecode -t system | grep Serial  >> $LOG_FILE
+dmidecode -t system | grep UUID  >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------"  >> $LOG_FILE
+echo "======================================================================================="  >> $LOG_FILE
+cat /opt/bnet/release_info  >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------"  >> $LOG_FILE
+echo ""
+echo "Active kernel-version: $(uname -r)"  >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------"  >> $LOG_FILE
+echo "***LIST-ALL-KERNEL-VERSIONS***"  >> $LOG_FILE
+ls -l /boot/vmlinuz* >> $LOG_FILE
+echo "======================================================================================="  >> $LOG_FILE
+
+echo "***JAVA-VERSION***"  >> $LOG_FILE
+java -version >> "$LOG_FILE" 2>&1
+
+echo "---------------------------------------------------------------------------------------"  >> $LOG_FILE
+/opt/bnet/scripts/getVMVSystemInfo  >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------"  >> $LOG_FILE
+
 
 section '1. FILESYSTEM STORAGE SUMMARY'
 space_ok=1
