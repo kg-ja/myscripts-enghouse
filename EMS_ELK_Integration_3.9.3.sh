@@ -48,7 +48,7 @@ valid_ipv4() {
     done
 }
 
-# Edit only the three requested JSON values, preserving other bytes.
+# Edit only the requested JSON values, preserving other bytes.
 threshold_config() {
     python3 - "$THRESHOLD_CONF" "$1" "${2:-}" <<'PYTHON'
 import json, re, sys, os, shutil, tempfile, datetime, ipaddress
@@ -59,7 +59,7 @@ try:
     config = json.loads(original)
     t = config['thresholdService']
     values = [t['interval'], t['emsEnable'], t['ems']['bnhost']]
-    if mode == 'check':
+    if mode in ('check', 'get', 'change'):
         host = values[2]
         valid = False
         if isinstance(host, str) and host.startswith('https://') and host.endswith(':8443'):
@@ -69,17 +69,35 @@ try:
             except ValueError:
                 pass
         checks = [values[0] == '30s', values[1] is True, valid]
-        for key, value, ok in zip(('interval', 'emsEnable', 'bnhost'), values, checks):
-            print('{}: {} [{}]'.format(key, json.dumps(value), 'PASS' if ok else 'FAIL'))
-        sys.exit(0 if all(checks) else 1)
-    target = ['30s', True, 'https://{}:8443'.format(ip)] if mode == 'add' else ['1s', False, 'https://BNHOST:8443']
+        if mode == 'check':
+            for key, value, ok in zip(('interval', 'emsEnable', 'bnhost'), values, checks):
+                print('{}: {} [{}]'.format(key, json.dumps(value), 'PASS' if ok else 'FAIL'))
+            sys.exit(0 if all(checks) else 1)
+        if not all(checks):
+            raise ValueError('EMS integration is not fully configured')
+        if mode == 'get':
+            print(host[8:-5])
+            sys.exit(0)
+        if str(ipaddress.IPv4Address(ip)) != ip:
+            raise ValueError('Invalid EMS IPv4 address')
+    if mode == 'change':
+        keys = ('bnhost',)
+        target = ['https://{}:8443'.format(ip)]
+    elif mode in ('add', 'revert'):
+        keys = ('interval', 'emsEnable', 'bnhost')
+        target = ['30s', True, 'https://{}:8443'.format(ip)] if mode == 'add' else ['1s', False, 'https://BNHOST:8443']
+    else:
+        raise ValueError('Unknown threshold configuration operation')
     updated = original
-    for key, value in zip(('interval', 'emsEnable', 'bnhost'), target):
+    for key, value in zip(keys, target):
         pattern = r'("' + key + r'"\s*:\s*)(?:"(?:[^"\\]|\\.)*"|true|false)'
         updated, count = re.subn(pattern, lambda m: m.group(1) + json.dumps(value), updated)
         if count != 1:
             raise ValueError('Expected exactly one occurrence of ' + key)
-    t['interval'], t['emsEnable'], t['ems']['bnhost'] = target
+    if mode == 'change':
+        t['ems']['bnhost'] = target[0]
+    else:
+        t['interval'], t['emsEnable'], t['ems']['bnhost'] = target
     if json.loads(updated) != config:
         raise ValueError('Unexpected JSON changes; refusing to write')
     if updated == original:
@@ -256,6 +274,76 @@ Rmv_EMS_Integration() {
     kibana_default_threshold_revert || return 2
     kibana_threshold_service_reload || return 2
     kibana_rmv_lines
+}
+
+
+Change_EMS_Integration() {
+    local current_ip new_ip answer verified_ip
+
+    # Check all existing EMS integration settings before prompting.
+    if ! Check_EMS_Integration; then
+        echo
+        echo "EMS integration is not fully in place. No changes made. Use option 2 first."
+        return 0
+    fi
+
+    current_ip=$(threshold_config get) || return 2
+    echo
+    echo "Current BN-EMS IPv4 address: $current_ip"
+
+    while true; do
+        if ! read -rp "Do you want to change the BN-EMS IP address? [y/N]: " answer; then
+            echo "Input cancelled. No changes made."
+            return 1
+        fi
+        case "$answer" in
+            y|Y|yes|Yes|YES) break ;;
+            n|N|no|No|NO|"")
+                echo "EMS IP configuration unchanged. No changes made."
+                return 0 ;;
+            *) echo "Please enter y or n." ;;
+        esac
+    done
+
+    while true; do
+        if ! read -rp "Enter new BN-EMS IPv4 address (mandatory): " new_ip; then
+            echo "Input cancelled. No changes made."
+            return 1
+        fi
+        if valid_ipv4 "$new_ip" &&
+           python3 -c 'import ipaddress,sys; sys.exit(0 if str(ipaddress.IPv4Address(sys.argv[1])) == sys.argv[1] else 1)' "$new_ip" 2>/dev/null; then
+            break
+        fi
+        echo "ERROR: Enter a valid IPv4 address."
+    done
+
+    if [[ "$new_ip" == "$current_ip" ]]; then
+        echo "The new EMS IP address is the same as the current address. No changes made."
+        return 0
+    fi
+
+    # Ensure the targeted worker can be reloaded before changing the JSON.
+    if ! systemctl is-active --quiet thresholds; then
+        echo "ERROR: thresholds.service is not active. No changes made."
+        return 2
+    fi
+    threshold_worker >/dev/null || return 2
+
+    # Modify only ems.bnhost. The existing add/remove modes are unchanged.
+    threshold_apply change "$new_ip" || return 2
+    kibana_threshold_service_reload || return 2
+
+    verified_ip=$(threshold_config get) || return 2
+    if [[ "$verified_ip" != "$new_ip" ]]; then
+        echo "ERROR: Final EMS IP verification failed."
+        return 2
+    fi
+    echo
+    echo "EMS IP configuration updated successfully."
+    echo "Previous BN-EMS IP: $current_ip"
+    echo "New BN-EMS IP: $verified_ip"
+    echo "bnhost: https://$verified_ip:8443"
+    return 0
 }
 
 
@@ -500,10 +588,11 @@ echo " Welcome to Analytics EMS Integration "
 	echo "1. Check if configuration is already in place for Analytics to be accessed via SBC_EMS"
     echo "2. Configure Analytics to be accessed via SBC_EMS"
     echo "3. Remove Configuration from Analytics for SBC_EMS Integration "    
-    echo "4. Exit"
+    echo "4. Change EMS IP configuration"
+    echo "5. Exit"
     echo ""
 
-if ! read -rp "Enter your choice [1-4]: " choice; then
+if ! read -rp "Enter your choice [1-5]: " choice; then
     echo "ERROR: Unable to read menu choice."
     RESULT=1
 else
@@ -511,8 +600,9 @@ else
         1) Check_EMS_Integration ;;
         2) Add_EMS_Integration ;;
         3) Rmv_EMS_Integration ;;
-        4) echo "Exiting..." ;;
-        *) echo "Invalid option. Please choose a number between 1 and 4."; false ;;
+        4) Change_EMS_Integration ;;
+        5) echo "Exiting..." ;;
+        *) echo "Invalid option. Please choose a number between 1 and 5."; false ;;
     esac
     RESULT=$?
 fi
