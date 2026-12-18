@@ -15,125 +15,293 @@ DATE=$(date '+%Y-%m-%d %H:%M:%S')
 
 theSerial=$(dmidecode -t system | grep Serial | awk '{print $3}')
 iface=$(ip -o link show | awk -F': ' '$1==2 {print $2}')
-theIPaddress=$(ip addr show $iface | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
+IP_VM=$(ip addr show $iface | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
 
 
-LOG_FILE="/tmp/ems_elk_integration_3.9.3.log"
+clear
+
+clear
+
+
+LOG_FILE="/tmp/ems_elk_integration_3.9.3-$HOST_NAME-$IP_VM-$(date +"%Y_%m_%d_%I_%M_%p").txt"
 KIBANA_SERVICE="kibana"
 KIBANA_CONF="/etc/kibana/kibana.yml"
 BASE_PATH='server.basePath: "/analytic"'
 REWRITE_PATH='server.rewriteBasePath: true'
 
+THRESHOLD_CONF="/opt/analytic/datareader/thresholds/config/default.json"
+THRESHOLD_CHANGED=false
+THRESHOLD_PROCESS='^/opt/analytic/datareader/node/bin/node[[:space:]]+/opt/analytic/datareader/thresholds/thresholdService\.js([[:space:]]|$)' 
+
 exec > >(tee -a "$LOG_FILE") 2>&1
 
 
 
-Check_EMS_Integration()
-
-{
-
-###############################################################################
-# Check each line individually
-###############################################################################
-
-FOUND_BASEPATH=false
-FOUND_REWRITE=false
-
-grep -Fxq "$BASE_PATH" "$KIBANA_CONF" && FOUND_BASEPATH=true
-grep -Fxq "$REWRITE_PATH" "$KIBANA_CONF" && FOUND_REWRITE=true
-
-if [[ "$FOUND_BASEPATH" != true ]]; then
-    echo "ERROR: Missing line: $BASE_PATH" 
-fi
-
-if [[ "$FOUND_REWRITE" != true ]]; then
-    echo "ERROR: Missing line: $REWRITE_PATH" 
-fi
-
-if [[ "$FOUND_BASEPATH" = true ]]; then
-    echo "$BASE_PATH exists" 
-fi
-
-if [[ "$FOUND_REWRITE" = true ]]; then
-    echo "$REWRITE_PATH exists" 
-fi
-
-
-
-if [[ "$FOUND_BASEPATH" = true && "$FOUND_REWRITE" = true ]]; then
-    echo "Configuration is already in place."
-	exit 1;
-    
-fi
-
-
-if [[ "$FOUND_BASEPATH" != true && "$FOUND_REWRITE" != true ]]; then
-    echo "Configuration is not in place."
-fi
-	
+# Validate an IPv4 address without accepting hostnames or empty input.
+valid_ipv4() {
+    local ip="$1" octet
+    local -a octets
+    [[ "$ip" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || return 1
+    IFS=. read -r -a octets <<< "$ip"
+    for octet in "${octets[@]}"; do
+        (( 10#$octet <= 255 )) || return 1
+    done
 }
 
-
-Add_EMS_Integration ()
-
-{
-
-kibana_verify
-
-Check_EMS_Integration
-
-basic_data
-
-kibana_service_state
-
-kibana_ems_enforce
+# Edit only the three requested JSON values, preserving other bytes.
+threshold_config() {
+    python3 - "$THRESHOLD_CONF" "$1" "${2:-}" <<'PYTHON'
+import json, re, sys, os, shutil, tempfile, datetime, ipaddress
+path, mode, ip = sys.argv[1:]
+try:
+    with open(path, encoding='utf-8', newline='') as f:
+        original = f.read()
+    config = json.loads(original)
+    t = config['thresholdService']
+    values = [t['interval'], t['emsEnable'], t['ems']['bnhost']]
+    if mode == 'check':
+        host = values[2]
+        valid = False
+        if isinstance(host, str) and host.startswith('https://') and host.endswith(':8443'):
+            try:
+                ipaddress.IPv4Address(host[8:-5])
+                valid = True
+            except ValueError:
+                pass
+        checks = [values[0] == '30s', values[1] is True, valid]
+        for key, value, ok in zip(('interval', 'emsEnable', 'bnhost'), values, checks):
+            print('{}: {} [{}]'.format(key, json.dumps(value), 'PASS' if ok else 'FAIL'))
+        sys.exit(0 if all(checks) else 1)
+    target = ['30s', True, 'https://{}:8443'.format(ip)] if mode == 'add' else ['1s', False, 'https://BNHOST:8443']
+    updated = original
+    for key, value in zip(('interval', 'emsEnable', 'bnhost'), target):
+        pattern = r'("' + key + r'"\s*:\s*)(?:"(?:[^"\\]|\\.)*"|true|false)'
+        updated, count = re.subn(pattern, lambda m: m.group(1) + json.dumps(value), updated)
+        if count != 1:
+            raise ValueError('Expected exactly one occurrence of ' + key)
+    t['interval'], t['emsEnable'], t['ems']['bnhost'] = target
+    if json.loads(updated) != config:
+        raise ValueError('Unexpected JSON changes; refusing to write')
+    if updated == original:
+        print('Threshold configuration already matches requested values.')
+        sys.exit(0)
+    backup = path + '.bak.' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+    shutil.copy2(path, backup)
+    st = os.stat(path)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8', newline='') as f:
+            f.write(updated)
+        os.chown(tmp, st.st_uid, st.st_gid)
+        shutil.copystat(path, tmp)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    print('Backup: ' + backup)
+    print('Threshold configuration updated successfully.')
+    sys.exit(10)
+except Exception as e:
+    print('ERROR: {}'.format(e), file=sys.stderr)
+    sys.exit(2)
+PYTHON
 }
 
-
-Rmv_EMS_Integration ()
-
-{
-
-kibana_verify
-
-basic_data
-
-kibana_service_state
-
-kibana_rmv_lines
+kibana_default_threshold_change() {
+    local BN_EMS_IP
+    while true; do
+        read -rp "Enter BN-EMS IPv4 address (mandatory): " BN_EMS_IP || return 1
+        if valid_ipv4 "$BN_EMS_IP" && python3 -c 'import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])' "$BN_EMS_IP" 2>/dev/null; then
+            break
+        fi
+        echo "ERROR: Enter a valid IPv4 address."
+    done
+    threshold_apply add "$BN_EMS_IP"
 }
 
+kibana_default_threshold_revert() {
+    threshold_apply revert
+}
 
+# Exit code 10 from the JSON editor means a file was actually changed.
+threshold_apply() {
+    local rc=0
+    THRESHOLD_CHANGED=false
+    threshold_config "$@" || rc=$?
+    case "$rc" in
+        0) return 0 ;;
+        10) THRESHOLD_CHANGED=true; return 0 ;;
+        *) return "$rc" ;;
+    esac
+}
+
+# Identify exactly one threshold worker and confirm its supervisor is an ancestor.
+threshold_worker() {
+    local -a pids
+    local pid parent args depth=0
+    mapfile -t pids < <(pgrep -f "$THRESHOLD_PROCESS")
+    if (( ${#pids[@]} != 1 )); then
+        echo "ERROR: Expected exactly one threshold worker; found ${#pids[@]}." >&2
+        return 1
+    fi
+    pid=${pids[0]}
+    parent=$pid
+    while (( parent > 1 && depth < 32 )); do
+        parent=$(ps -o ppid= -p "$parent" | tr -d '[:space:]')
+        [[ "$parent" =~ ^[0-9]+$ ]] || return 1
+        args=$(ps -o args= -p "$parent") || return 1
+        if [[ "$args" =~ (^|[[:space:]/])runthresholds([[:space:]]|$) ]]; then
+            printf '%s %s\n' "$pid" "$parent"
+            return 0
+        fi
+        ((depth+=1))
+    done
+    echo "ERROR: Cannot verify runthresholds supervisor; no process will be terminated." >&2
+    return 1
+}
+
+kibana_threshold_service_reload() {
+    local worker old_pid supervisor new_worker new_pid new_supervisor elapsed
+    if [[ "$THRESHOLD_CHANGED" != true ]]; then
+        echo "Threshold configuration unchanged; worker reload skipped."
+        return 0
+    fi
+    echo "Reloading threshold worker without restarting thresholds.service..."
+    python3 -m json.tool "$THRESHOLD_CONF" >/dev/null || return 2
+    systemctl is-active --quiet thresholds || {
+        echo "ERROR: thresholds.service is not active; reload aborted."
+        return 2
+    }
+    worker=$(threshold_worker) || return 2
+    read -r old_pid supervisor <<< "$worker"
+    echo "Current threshold PID: $old_pid; supervisor PID: $supervisor"
+    # Recheck identity immediately before signalling the worker.
+    [[ "$(threshold_worker)" == "$worker" ]] || return 2
+    kill -TERM "$old_pid" || return 2
+    for ((elapsed=1; elapsed<=30; elapsed++)); do
+        sleep 1
+        if ! kill -0 "$supervisor" 2>/dev/null; then
+            echo "ERROR: runthresholds supervisor exited."
+            return 2
+        fi
+        new_worker=$(threshold_worker 2>/dev/null) || continue
+        read -r new_pid new_supervisor <<< "$new_worker"
+        if [[ "$new_pid" != "$old_pid" && "$new_supervisor" == "$supervisor" ]] &&
+           ! kill -0 "$old_pid" 2>/dev/null && systemctl is-active --quiet thresholds; then
+            sleep 2
+            if [[ "$(threshold_worker 2>/dev/null)" == "$new_worker" ]] && systemctl is-active --quiet thresholds; then
+                echo "PASS: Threshold worker relaunched successfully (old PID: $old_pid, new PID: $new_pid)."
+                return 0
+            fi
+        fi
+    done
+    echo "ERROR: Threshold worker relaunch not verified within the polling window."
+    echo "Configuration was saved. Investigate thresholds.service and /var/log/analytic/thresholds.log before retrying."
+    return 2
+}
+
+Check_EMS_Integration() {
+    local result=0
+    echo "Checking Kibana configuration..."
+    for entry in "$BASE_PATH" "$REWRITE_PATH"; do
+        if grep -Fxq "$entry" "$KIBANA_CONF"; then
+            echo "PASS: $entry"
+        else
+            echo "FAIL: $entry"
+            result=1
+        fi
+    done
+    echo "Checking threshold configuration..."
+    threshold_config check || result=1
+    if (( result == 0 )); then
+        echo "EMS integration configuration is already in place."
+    else
+        echo "EMS integration configuration is incomplete or not in place."
+    fi
+    return "$result"
+}
+
+Add_EMS_Integration() {
+    kibana_verify
+    basic_data
+    kibana_service_state
+    kibana_default_threshold_change || return 2
+    kibana_threshold_service_reload || return 2
+    kibana_ems_enforce
+    Check_EMS_Integration
+}
+
+Rmv_EMS_Integration() {
+    # Check integration before making changes or recovering services.
+    if ! Check_EMS_Integration; then
+        echo "EMS integration is not fully in place. No changes made."
+        return 0
+    fi
+
+    kibana_verify
+    basic_data
+    kibana_service_state
+    kibana_default_threshold_revert || return 2
+    kibana_threshold_service_reload || return 2
+    kibana_rmv_lines
+}
 
 
 basic_data()
 
 {
-echo "==========================SIPp-BASIC-DATA===================================" > $LOG_FILE
+echo "==========================BASIC-DATA==================================="
 
 clear
 
 
 echo "=================================================="
-echo "EMS ELK Integration 3.9.3 - $(date)"
+echo "EMS ELK Integration 3.9.3"
 echo "=================================================="
 
-
-echo "Current DATE: $DATE]" >> $LOG_FILE
-
-echo "The Interface name of this system is $iface " >> $LOG_FILE
-
-echo "The IP address of this system is $theIPaddress " >> $LOG_FILE
-
-echo "The Hostname of this system is $HOST_NAME " >> $LOG_FILE
-
-echo "=======================================================================================" >> $LOG_FILE
+echo >> "$LOG_FILE"
+echo "1.HARDWARE BASIC INFO" >> $LOG_FILE
+echo >> "$LOG_FILE"
+echo "=======================================================================================" >> "$LOG_FILE"
+echo "Date: $CURRENT_TIMESTAMP" >> "$LOG_FILE"
+echo "Hostname: $HOST_NAME" >> "$LOG_FILE"
+echo "VM MGMT IP: $IP_VM" >> "$LOG_FILE"
+echo "INTERFACE NAME: $iface" >> "$LOG_FILE"
+echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo "HW/VM -SBC-License-Platform-Details" >> $LOG_FILE
+dmidecode -t system | grep Manufacturer >> $LOG_FILE
+dmidecode -t system | grep Product >> $LOG_FILE
+dmidecode -t system | grep Serial >> $LOG_FILE
+dmidecode -t system | grep UUID >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
 echo "***CPU-INFO***" >> $LOG_FILE
 lscpu >> $LOG_FILE
 
 echo "=======================================================================================" >> $LOG_FILE
 echo "***MEMORY-PRINTOUT***" >> $LOG_FILE
+#echo | tee -a "$LOG_FILE"
+#dmidecode -t memory | grep -i 'Size:' | grep -v 'No Module Installed' | grep -i 'MB'  | awk '{sum += $2} END {print sum, "MB"}' >> $LOG_FILE
+#echo | tee -a "$LOG_FILE"
+#dmidecode -t memory | grep -i 'Size:' | grep -v 'No Module Installed' | grep -i 'GB'  | awk '{sum += $2} END {print sum, "GB"}' >> $LOG_FILE
+#echo | tee -a "$LOG_FILE"
+#$echo | tee -a "$LOG_FILE"
+
+dmidecode -t memory | awk '
+/^[[:space:]]*Size:/ {
+    if ($2 ~ /^[0-9]+([.][0-9]+)?$/) {
+        if ($3 == "MB") total_mb += $2
+        else if ($3 == "GB") total_mb += $2 * 1024
+        else if ($3 == "TB") total_mb += $2 * 1024 * 1024
+    }
+}
+END {
+    printf "Total Installed Memory: %.2f GB\n", total_mb / 1024
+}' >> "$LOG_FILE"
+echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
 free -h >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+free -k >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
 echo "=======================================================================================" >> $LOG_FILE
 
 echo "***OS-RELEASE***" >> $LOG_FILE
@@ -237,16 +405,11 @@ if [[ "$FOUND_REWRITE" != true ]]; then
     echo "ERROR: Missing line: $REWRITE_PATH" 
 fi
 
-if [[ "$FOUND_BASEPATH" != true || "$FOUND_REWRITE" != true ]]; then
-    echo "Configuration is not in the expected state. No changes made." 
-    exit 2
-fi
-
 ###############################################################################
 # Both lines are present — remove them
 ###############################################################################
 
-echo "Both configuration lines detected."
+echo "Removing any matching integration lines."
 echo "Removing EMS basePath configuration..."
 
 sed -i "\|^${BASE_PATH}$|d" "$KIBANA_CONF"
@@ -316,7 +479,7 @@ else
     exit 4
 fi
 
-echo "EMS ELK Integration completed successfully."
+echo "Kibana basePath configuration applied."
 
 }
 
@@ -331,25 +494,30 @@ echo " Welcome to Analytics EMS Integration "
     echo ""
 	echo "1. Check if configuration is already in place for Analytics to be accessed via SBC_EMS"
     echo "2. Configure Analytics to be accessed via SBC_EMS"
-    echo "3. Remove Configuration from Analytics for SBC_EMS Integartion "    
+    echo "3. Remove Configuration from Analytics for SBC_EMS Integration "    
     echo "4. Exit"
     echo ""
 
-    read -rp "Enter your choice [1-4]: " choice
-
-    case $choice in
+if ! read -rp "Enter your choice [1-4]: " choice; then
+    echo "ERROR: Unable to read menu choice."
+    RESULT=1
+else
+    case "$choice" in
         1) Check_EMS_Integration ;;
-        2) Add_EMS_Integration;;   
-        3) Rmv_EMS_Integration ;;		
-        4) echo "Exiting..."; exit 0 ;;
-        *) echo "Invalid option. Please choose a number between 1 and 4." ;;
+        2) Add_EMS_Integration ;;
+        3) Rmv_EMS_Integration ;;
+        4) echo "Exiting..." ;;
+        *) echo "Invalid option. Please choose a number between 1 and 4."; false ;;
     esac
+    RESULT=$?
+fi
 
+echo "This script has completed........" 
+echo 
+echo 
+echo "---------------------------------------------------------------------------------------"
+echo "Log File  : $LOG_FILE" 
+echo "==============================================" 
 
-
-
-chmod 755 $LOG_FILE
-
-
-
-exit 0;
+echo "Script exit code: $RESULT"
+exit "$RESULT"
