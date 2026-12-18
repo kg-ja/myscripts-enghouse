@@ -201,6 +201,8 @@ kibana_threshold_service_reload() {
 }
 
 Check_EMS_Integration() {
+    clear
+    basic_data
     local result=0
     echo "Checking Kibana configuration..."
     for entry in "$BASE_PATH" "$REWRITE_PATH"; do
@@ -214,14 +216,23 @@ Check_EMS_Integration() {
     echo "Checking threshold configuration..."
     threshold_config check || result=1
     if (( result == 0 )); then
+	    echo
         echo "EMS integration configuration is already in place."
     else
+	    echo
         echo "EMS integration configuration is incomplete or not in place."
     fi
     return "$result"
 }
 
 Add_EMS_Integration() {
+    # Check if EMS integration is already configured.
+    if Check_EMS_Integration; then
+        echo
+        echo "EMS integration is already configured. No changes made."
+        return 0
+    fi
+
     kibana_verify
     basic_data
     kibana_service_state
@@ -234,6 +245,7 @@ Add_EMS_Integration() {
 Rmv_EMS_Integration() {
     # Check integration before making changes or recovering services.
     if ! Check_EMS_Integration; then
+	    echo
         echo "EMS integration is not fully in place. No changes made."
         return 0
     fi
@@ -249,65 +261,58 @@ Rmv_EMS_Integration() {
 
 basic_data()
 
-{
-echo "==========================BASIC-DATA==================================="
+{ 
+    clear
+    {
+        echo
+        echo "EMS ELK Integration 3.9.3"
+        echo "-------------------------------------"
+        echo "Date: $CURRENT_TIMESTAMP"
+        echo "Hostname: $HOST_NAME"
+        echo "VM MGMT IP: $IP_VM"
+        echo "INTERFACE NAME: $iface"
+        echo "----------------------------------------------------------"
 
-clear
+        # Hardware platform information
+        dmidecode -s system-manufacturer | sed 's/^/Manufacturer: /'
+        dmidecode -s system-product-name | sed 's/^/Product Name: /'
 
+        # CPU information
+        LC_ALL=C lscpu | grep -E '^(CPU\(s\)|Architecture|Vendor ID|Model name):'
 
-echo "=================================================="
-echo "EMS ELK Integration 3.9.3"
-echo "=================================================="
+        # Total installed physical memory
+        dmidecode -t memory | awk '
+        /^[[:space:]]*Size:/ {
+            if ($2 ~ /^[0-9]+([.][0-9]+)?$/) {
+                if ($3 == "MB") total_mb += $2
+                else if ($3 == "GB") total_mb += $2 * 1024
+                else if ($3 == "TB") total_mb += $2 * 1024 * 1024
+            }
+        }
+        END {
+            printf "Total Installed Memory: %.2f GB\n", total_mb / 1024
+        }'
 
-echo >> "$LOG_FILE"
-echo "1.HARDWARE BASIC INFO" >> $LOG_FILE
-echo >> "$LOG_FILE"
-echo "=======================================================================================" >> "$LOG_FILE"
-echo "Date: $CURRENT_TIMESTAMP" >> "$LOG_FILE"
-echo "Hostname: $HOST_NAME" >> "$LOG_FILE"
-echo "VM MGMT IP: $IP_VM" >> "$LOG_FILE"
-echo "INTERFACE NAME: $iface" >> "$LOG_FILE"
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "HW/VM -SBC-License-Platform-Details" >> $LOG_FILE
-dmidecode -t system | grep Manufacturer >> $LOG_FILE
-dmidecode -t system | grep Product >> $LOG_FILE
-dmidecode -t system | grep Serial >> $LOG_FILE
-dmidecode -t system | grep UUID >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "***CPU-INFO***" >> $LOG_FILE
-lscpu >> $LOG_FILE
+        echo "---------------------------------------------------------------"
 
-echo "=======================================================================================" >> $LOG_FILE
-echo "***MEMORY-PRINTOUT***" >> $LOG_FILE
-#echo | tee -a "$LOG_FILE"
-#dmidecode -t memory | grep -i 'Size:' | grep -v 'No Module Installed' | grep -i 'MB'  | awk '{sum += $2} END {print sum, "MB"}' >> $LOG_FILE
-#echo | tee -a "$LOG_FILE"
-#dmidecode -t memory | grep -i 'Size:' | grep -v 'No Module Installed' | grep -i 'GB'  | awk '{sum += $2} END {print sum, "GB"}' >> $LOG_FILE
-#echo | tee -a "$LOG_FILE"
-#$echo | tee -a "$LOG_FILE"
+        # Operating system and kernel version
+        grep -E '^(NAME|VERSION)=' /etc/os-release
+        echo "Kernel version: $(uname -r)"
 
-dmidecode -t memory | awk '
-/^[[:space:]]*Size:/ {
-    if ($2 ~ /^[0-9]+([.][0-9]+)?$/) {
-        if ($3 == "MB") total_mb += $2
-        else if ($3 == "GB") total_mb += $2 * 1024
-        else if ($3 == "TB") total_mb += $2 * 1024 * 1024
-    }
-}
-END {
-    printf "Total Installed Memory: %.2f GB\n", total_mb / 1024
-}' >> "$LOG_FILE"
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-free -h >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-free -k >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+        echo "----------------------------------------------------------------"
 
-echo "***OS-RELEASE***" >> $LOG_FILE
-cat /etc/os-release >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+        # Java version
+        if command -v java >/dev/null 2>&1; then
+            java -version 2>&1 | head -n 1
+        else
+            echo "Java version: Not installed or not in PATH"
+        fi
+
+        echo "---------------------------------------------------------------"
+        echo
+
+    } >> "$LOG_FILE"
+
 
 }
 
