@@ -76,6 +76,7 @@ return 0
 
 }
 
+
 # ============================================================
 # EC2 INSTANCE INFORMATION
 # ============================================================
@@ -152,6 +153,7 @@ aws ec2 describe-network-interfaces \
     --query 'NetworkInterfaces[].{
         ENI_ID:NetworkInterfaceId,
         Name:Tags[?Key==`Name`].Value | [0],
+        Description:Description,
         Private_IPs:PrivateIpAddresses[].{
             IP:PrivateIpAddress,
             Primary:Primary,
@@ -246,6 +248,7 @@ aws ec2 describe-network-interfaces \
     --query 'NetworkInterfaces[].{
         ENI_ID:NetworkInterfaceId,
         Name:Tags[?Key==`Name`].Value | [0],
+        Description:Description,
         Security_Groups:Groups[].{
             Group_ID:GroupId,
             Group_Name:GroupName
@@ -333,6 +336,7 @@ echo "==========================================================================
 echo
 
 }
+
 
 # ============================================================
 # EXECUTE FUNCTIONS
