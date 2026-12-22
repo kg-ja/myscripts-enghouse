@@ -1,6 +1,10 @@
 #!/bin/bash
 
-exec 2>/dev/null
+clear
+
+clear
+export LC_ALL=C
+umask 077
 
 CURRENT_TIMESTAMP=$(date)
 HOST_NAME=$(hostname)
@@ -8,56 +12,118 @@ EMSIP=$(cat /var/adm/ems/ems_ip)
 theSerial=$(dmidecode -t system | grep Serial | awk '{print $3}')
 EMSROLE=$(cat /var/adm/ems/server_role)
 
-IP_VM=$(ip addr show eth0 | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
-IP_HW=$(ip addr show eno1 | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
+IP_VM=$(ip addr show eth0 2>/dev/null | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
+IP_HW=$(ip addr show eno1 2>/dev/null | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
 
-LOG_FILE=/tmp/EMS_LOG_INFO-$HOST_NAME-$EMSROLE-$theSerial-$IP_VM-$IP_HW-$(date +"%Y_%m_%d_%I_%M_%p").txt
+manufacturer=$(dmidecode -s system-manufacturer 2>/dev/null)
+product_name=$(dmidecode -s system-product-name 2>/dev/null)
 
+java_version=$(java -version 2>&1 | awk -F '"' '/version/ {print $2; exit}')
+
+kernel_version=$(uname -r)
+
+# Operating system name and version
+bnems_osversion=$(source /etc/os-release && echo "$NAME $VERSION_ID" | tr -d ' ')
+
+# Software version of ems extracted
+bnemssoftware=$(readlink /opt/ems/runems 2>/dev/null | awk -F/ '{print $4 "-" $5}')
+
+
+# Total number of logical CPUs
+cpu=$(lscpu | awk '/^CPU\(s\):/ {print $2}')
+
+# Total installed memory
+memory=$(dmidecode -t memory 2>/dev/null | awk '
+/^[[:space:]]*Size:/ {
+    if ($2 ~ /^[0-9]+([.][0-9]+)?$/) {
+        if ($3 == "MB") total_mb += $2
+        else if ($3 == "GB") total_mb += $2 * 1024
+        else if ($3 == "TB") total_mb += $2 * 1024 * 1024
+    }
+}
+END {
+    if (total_mb > 0)
+        printf "%.2fGB", total_mb / 1024
+}')
+
+# Default values if information is unavailable
+IP_VM="${IP_VM:-NA}"
+IP_HW="${IP_HW:-NA}"
+
+bnems_osversion="${bnems_osversion:-NA}"
+bnemssoftware="${bnemssoftware:-NA}"
+cpu="${cpu:-NA}"
+memory="${memory:-NA}"
+java_version="${java_version:-NA}"
+kernel_version="${kernel_version:-NA}"
+manufacturer="${manufacturer:-NA}"
+product_name="${product_name:-NA}"
+
+
+LOG_FILE=/tmp/$HOST_NAME-$EMSROLE-$theSerial-$IP_VM-$IP_HW-$bnemssoftware-$bnems_osversion-$(date +"%Y_%m_%d_%I_%M_%p").txt
+
+# Preserve terminal output for progress messages, then log stdout and stderr.
+exec 3>&1
+exec >> "$LOG_FILE" 2>&1
+
+system_information()
+{
+echo "============================================================"
+echo "                  EMS SYSTEM INFORMATION"
+echo "============================================================"
+echo "Date                 : $CURRENT_TIMESTAMP"
+echo "Hostname             : $HOST_NAME"
+echo "Serial Number        : ${theSerial:-NA}"
+echo "EMS IP               : ${EMSIP:-NA}"
+echo "EMS Role             : ${EMSROLE:-NA}"
+echo "VM Management IP     : $IP_VM"
+echo "HW Management IP     : $IP_HW"
+echo "Software version     : $bnemssoftware"
+echo "Operating System     : $bnems_osversion"
+echo "CPU Count            : $cpu"
+echo "Installed Memory     : $memory"
+echo "Manufacturer         : $manufacturer"
+echo "Product Name         : $product_name"
+echo "Kernel Version       : $kernel_version"
+echo "Java Version         : $java_version"
+echo "============================================================"
+}
 
 hardware_platform()
 {
 
-echo "1.HARDWARE BASIC INFO" >> $LOG_FILE
-echo >> "$LOG_FILE"
-echo "=======================================================================================" >> "$LOG_FILE"
-echo "Date: $CURRENT_TIMESTAMP" >> "$LOG_FILE"
-echo "Hostname: $HOST_NAME" >> "$LOG_FILE"
-echo "VM MGMT IP: $IP_VM" >> "$LOG_FILE"
-echo "HP Mgmt IP: $IP_HW" >> "$LOG_FILE"
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "HW/VM -SBC-License-Platform-Details" >> $LOG_FILE
-dmidecode -t system | grep Manufacturer >> $LOG_FILE
-dmidecode -t system | grep Product >> $LOG_FILE
-dmidecode -t system | grep Serial >> $LOG_FILE
-dmidecode -t system | grep UUID >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cat /opt/ems/release_info >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo "1.HARDWARE BASIC INFO"
+echo
+echo "---------------------------------------------------------------------------------------"
+echo "HW/VM -SBC-License-Platform-Details"
+dmidecode -t system | grep Manufacturer
+dmidecode -t system | grep Product
+dmidecode -t system | grep Serial
+dmidecode -t system | grep UUID
+echo "---------------------------------------------------------------------------------------"
+cat /opt/ems/release_info
+echo "---------------------------------------------------------------------------------------"
 
-echo >> "$LOG_FILE"
+echo
 
 }
-
 
 hardware_plat_details()
 
 {
-echo >> "$LOG_FILE"
+echo
 
-echo "2.HARDWARE-PLATFORM-INFORMATION" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo "2.HARDWARE-PLATFORM-INFORMATION"
+echo "---------------------------------------------------------------------------------------"
 
-echo "***CPU-INFO***" >> $LOG_FILE
-lscpu >> $LOG_FILE
+echo "***CPU-INFO***"
+lscpu
 
-echo "=======================================================================================" >> $LOG_FILE
-echo "***MEMORY-PRINTOUT***" >> $LOG_FILE
-#echo | tee -a "$LOG_FILE"
-#dmidecode -t memory | grep -i 'Size:' | grep -v 'No Module Installed' | grep -i 'MB'  | awk '{sum += $2} END {print sum, "MB"}' >> $LOG_FILE
-#echo | tee -a "$LOG_FILE"
-#dmidecode -t memory | grep -i 'Size:' | grep -v 'No Module Installed' | grep -i 'GB'  | awk '{sum += $2} END {print sum, "GB"}' >> $LOG_FILE
-#echo | tee -a "$LOG_FILE"
-#$echo | tee -a "$LOG_FILE"
+echo "======================================================================================="
+echo "***MEMORY-PRINTOUT***"
+#echo
+#echo
+#echo
 
 dmidecode -t memory | awk '
 /^[[:space:]]*Size:/ {
@@ -69,515 +135,369 @@ dmidecode -t memory | awk '
 }
 END {
     printf "Total Installed Memory: %.2f GB\n", total_mb / 1024
-}' >> "$LOG_FILE"
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-free -h >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-free -k >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
-
+}'
+echo "---------------------------------------------------------------------------------------"
+free -h
+echo "---------------------------------------------------------------------------------------"
 
 }
-
 
 hardware_os()
 
 {
-echo >> "$LOG_FILE"
-echo "3.SOFTWARE OS KERNEL DETAILS" >> $LOG_FILE
-cd /opt/ems
-ls -ltrh >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo
+echo "3.SOFTWARE OS KERNEL DETAILS"
+ls -ltrh /opt/ems
+echo "---------------------------------------------------------------------------------------"
 
-echo "***OS-RELEASE***" >> $LOG_FILE
-echo "/etc/redhat-release" >> $LOG_FILE
-cat /etc/redhat-release >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "/etc/os-release" >> $LOG_FILE
-cat /etc/os-release >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "/etc/centos-release" >> $LOG_FILE
-cat /etc/centos-release >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo "***OS-RELEASE***"
+echo "/etc/redhat-release"
+cat /etc/redhat-release
+echo "---------------------------------------------------------------------------------------"
+echo "/etc/os-release"
+cat /etc/os-release
+echo "---------------------------------------------------------------------------------------"
+echo "/etc/centos-release"
+[[ ! -r /etc/centos-release ]] || cat /etc/centos-release
+echo "======================================================================================="
 
-echo "***KERNEL-VERSION ACTIVE***" >> $LOG_FILE
-uname -r >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "***LIST-ALL-KERNEL-VERSIONS***" >> $LOG_FILE
-ls -l /boot/vmlinuz* >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo "***KERNEL-VERSION ACTIVE***"
+uname -r
+echo "---------------------------------------------------------------------------------------"
+echo "***LIST-ALL-KERNEL-VERSIONS***"
+ls -l /boot/vmlinuz*
+echo "======================================================================================="
 
-
-echo "***KEXEC-VERSION***" >> $LOG_FILE
-rpm -qa | grep kexec >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo "***KEXEC-VERSION***"
+rpm -qa | grep kexec
+echo "---------------------------------------------------------------------------------------"
 }
-
 
 cpu_memory_details()
 
 {
-echo >> "$LOG_FILE"
-echo "4.CPU MEMORY DETAILS" >> $LOG_FILE
+echo
+echo "4.CPU MEMORY DETAILS"
 
-echo "=======================================================================================" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "***MEMORY-PRINTOUT***" >> $LOG_FILE
-top -b -o %MEM | head -n 16 >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo "======================================================================================="
+echo "***MEMORY-PRINTOUT***"
+top -b -n 1 -o %MEM | head -n 16
+echo "======================================================================================="
 
-echo "***CPU-PRINTOUT***" >> $LOG_FILE
-top -b -o %CPU | head -n 16 >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cat /proc/kbnet/cpu_usage >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo "***CPU-PRINTOUT***"
+top -b -n 1 -o %CPU | head -n 16
+echo "---------------------------------------------------------------------------------------"
+[[ ! -r /proc/kbnet/cpu_usage ]] || cat /proc/kbnet/cpu_usage
+echo "======================================================================================="
 
-echo "=======================================================================================" >> $LOG_FILE
-echo "***SYSTEM-UPTIME-INFO***" >> $LOG_FILE
-uptime >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "***Time Of Last System Boot***" >> $LOG_FILE
-who -b >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo "======================================================================================="
+echo "***SYSTEM-UPTIME-INFO***"
+uptime
+echo "---------------------------------------------------------------------------------------"
+echo "***Time Of Last System Boot***"
+who -b
+echo "======================================================================================="
 
-echo "***System Reboots***" >> $LOG_FILE
-last reboot >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo "***System Reboots***"
+last -n 10 reboot
+echo "======================================================================================="
 
 }
-
 
 timedate_info ()
 {
-echo >> "$LOG_FILE"
-echo "5.TIME SYNCHRONIZATION" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "***TIME-SYNC***" >> $LOG_FILE
-echo >> "$LOG_FILE"
-timedatectl status >> $LOG_FILE
-echo >> "$LOG_FILE"
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cat /etc/chrony.conf >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo
+echo "5.TIME SYNCHRONIZATION"
+echo "======================================================================================="
+echo "***TIME-SYNC***"
+echo
+timedatectl status
+echo
+echo "---------------------------------------------------------------------------------------"
+cat /etc/chrony.conf
+echo "---------------------------------------------------------------------------------------"
 
-echo "***TIME-SOURCES-TRACKING***" >> $LOG_FILE
-echo >> "$LOG_FILE"
-chronyc sources >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-chronyc tracking >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-chronyc ntpdata >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo "***TIME-SOURCES-TRACKING***"
+echo
+chronyc sources
+echo "---------------------------------------------------------------------------------------"
+chronyc tracking
+echo "---------------------------------------------------------------------------------------"
+chronyc ntpdata
+echo "======================================================================================="
 }
-
 
 host_dns_info()
 
 {
-echo >> "$LOG_FILE"
-echo "6.HOST DNS INFO" >> $LOG_FILE
-echo "***HOST-INFO***" >> $LOG_FILE
-cd /etc
-cat hostname >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cat hosts >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo
+echo "6.HOST DNS INFO"
+echo "***HOST-INFO***"
+cat /etc/hostname
+echo "---------------------------------------------------------------------------------------"
+cat /etc/hosts
+echo "======================================================================================="
 
-echo "***DNS-INFO***" >> $LOG_FILE
-cd /etc
-cat resolv.conf >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo "***DNS-INFO***"
+cat /etc/resolv.conf
+echo "======================================================================================="
 }
-
-
 
 storage_info ()
 
 {
-echo >> "$LOG_FILE"
-echo "7.STORAGE INFO" >> $LOG_FILE
-echo "***Full summary of available and used disk space usage of the file system***" >> $LOG_FILE
-df -h >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo
+echo "7.STORAGE INFO"
+echo "***Full summary of available and used disk space usage of the file system***"
+df -h
+echo "---------------------------------------------------------------------------------------"
 
-lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT >> $LOG_FILE
+lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT
 
-echo "=======================================================================================" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-du -sh /var/ >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-du -sh /var/crash/ >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-du -sh /data/ >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo "======================================================================================="
+du -xsh /var/
+echo "---------------------------------------------------------------------------------------"
+du -xsh /var/crash/
+echo "---------------------------------------------------------------------------------------"
+du -sh /data/
+echo "---------------------------------------------------------------------------------------"
 
-du -h / --exclude=/proc --exclude=/sys --exclude=/dev --exclude=/run --max-depth=1 | sort -rh | head -20 >> $LOG_FILE
+du -xh / --max-depth=1 | sort -rh | head -20
 
-
-echo "=======================================================================================" >> $LOG_FILE
+echo "======================================================================================="
 
 }
-
-
 
 ems_details ()
 {
-echo >> "$LOG_FILE"
-echo "=======================================================================================" >> $LOG_FILE
-echo "8.EMS DETAILS" >> $LOG_FILE
-echo >> "$LOG_FILE"
+echo
+echo "======================================================================================="
+echo "8.EMS DETAILS"
+echo
 
-echo "***CHECK NALPEEIRON DNS RESOLUTION***" >> $LOG_FILE
-echo >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-ping -c 3 dialogic.nalpeiron.com >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo >> $LOG_FILE
-getent hosts dialogic.nalpeiron.com >> $LOG_FILE
-echo >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo >> $LOG_FILE
+echo "***CHECK NALPEEIRON DNS RESOLUTION***"
+echo
+echo "---------------------------------------------------------------------------------------"
+ping -c 3 -W 2 dialogic.nalpeiron.com
+echo "---------------------------------------------------------------------------------------"
+echo
+timeout 10 getent hosts dialogic.nalpeiron.com
+echo
+echo "---------------------------------------------------------------------------------------"
+echo
 
 if timeout 5 bash -c "</dev/tcp/dialogic.nalpeiron.com/80" &>/dev/null; then
-    echo "dialogic.nalpeiron.com port 80 is reachable" >> $LOG_FILE
+    echo "dialogic.nalpeiron.com port 80 is reachable"
 else
-    echo "dialogic.nalpeiron.com port 80 is not reachable" >> $LOG_FILE
+    echo "dialogic.nalpeiron.com port 80 is not reachable"
 
 fi
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------"
+echo
 
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "***CRONTAB-ENTRIES***" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-crontab -l >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------"
+echo "***CRONTAB-ENTRIES***"
+echo "---------------------------------------------------------------------------------------"
+crontab -l
+echo "---------------------------------------------------------------------------------------"
 
-echo "***PLATFORM & PRODUCT***" >> $LOG_FILE
-cat /opt/ems/release_info >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------"
 
-echo "***SOFTWARE-INFORMATION***" >> $LOG_FILE
+echo "***SOFTWARE-INFORMATION***"
 
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cd /opt/ems
-ls -ltrh >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cd /data/software
-ls -ltrh >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
-echo "***SYSTEM-UPTIME-INFO***" >> $LOG_FILE
-uptime >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "***Time Of Last System Boot***" >> $LOG_FILE
-who -b >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------"
+ls -ltrh /data/software
+echo "---------------------------------------------------------------------------------------"
+echo "***SYSTEM-UPGRADE-INFO***"
+tail -n 50 /var/adm/ems/emshistory.log
+echo "======================================================================================="
 
-echo "***System Reboots***" >> $LOG_FILE
-last reboot >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo "***KERNEL-CORE-INFO***"
+ls -ltrh /var/crash
+echo "======================================================================================="
 
-echo "***SYSTEM-UPGRADE-INFO***" >> $LOG_FILE
-cd /var/adm/ems
-cat emshistory.log >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo "***EMS-SERVICES-INFO***"
+echo "---------------------------------------------------------------------------------------"
+echo "***EMS***"
+systemctl show ems -p LoadState -p ActiveState -p SubState
+echo "---------------------------------------------------------------------------------------"
+echo "***couchbase-server***"
+systemctl show couchbase-server -p LoadState -p ActiveState -p SubState
+echo "---------------------------------------------------------------------------------------"
 
-echo "***KERNEL-CORE-INFO***" >> $LOG_FILE
-cd /var/crash
-ls -ltrh >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo "***EMS-FEATURES***"
+echo "---------------------------------------------------------------------------------------"
 
-echo "***EMS-SERVICES-INFO***" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "***EMS***" >> $LOG_FILE
-systemctl status ems  | grep "Active\b" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "***couchbase-server***" >> $LOG_FILE
-systemctl status couchbase-server  | grep "Active\b" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+cat /var/log/dlgcld/dlgcld*.log | grep  GetUdf | tail -50
 
+echo "---------------------------------------------------------------------------------------"
 
-echo "***EMS-FEATURES***" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo "***EMS-LOG_SNIPPET***"
+echo "---------------------------------------------------------------------------------------"
 
-cat /var/log/dlgcld/dlgcld*.log | grep  GetUdf | tail -50 >> $LOG_FILE
+zgrep BNNSL  /archive/log/ems/*/ems.log* | tail -1
 
+echo "---------------------------------------------------------------------------------------"
 
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+cat /archive/log/ems/ems.log | grep -i BNNSL | tail -1
 
+echo "---------------------------------------------------------------------------------------"
 
-echo "***EMS-LOG_SNIPPET***" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+cat /archive/log/ems/ems.log | grep -i tomcat | tail -20
 
-zgrep BNNSL  /archive/log/ems/*/ems.log* | tail -1 >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------"
 
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+grep -i "skipping" /archive/log/ems/ems.log | tail -10
 
-cat /archive/log/ems/ems.log | grep -i BNNSL | tail -1 $LOG_FILE
+echo "---------------------------------------------------------------------------------------"
 
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+grep -i "keepAlive" /archive/log/ems/ems.log | tail -10
+echo "---------------------------------------------------------------------------------------"
 
-cat /archive/log/ems/ems.log | grep -i tomcat >> $LOG_FILE
+grep -i "Keep Alive" /archive/log/ems/ems.log | tail -15
 
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------"
 
-grep -i "skipping" /archive/log/ems/ems.log | tail -10  >> $LOG_FILE
+grep -i "KA counter" /archive/log/ems/ems.log | tail -10
 
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------"
 
-grep -i "keepAlive" /archive/log/ems/ems.log | tail -10  >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+grep -i "Corrupted" /archive/log/ems/ems.log  | tail -10
 
-grep -i "Keep Alive" /archive/log/ems/ems.log | tail -15  >> $LOG_FILE
+echo "======================================================================================="
 
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo "***EMS-MESSAGES-LOG_SNIPPET***"
+echo "---------------------------------------------------------------------------------------"
 
-grep -i "KA counter" /archive/log/ems/ems.log | tail -10  >> $LOG_FILE
+grep -i "Drop" /var/log/messages | tail -10
 
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+grep -i "ERROR" /var/log/messages | tail -5
 
-grep -i "Corrupted" /archive/log/ems/ems.log  | tail -10  >> $LOG_FILE
+echo "======================================================================================="
 
+echo "***EMS-REST-API-LOG_SNIPPET***"
+echo "---------------------------------------------------------------------------------------"
 
-echo "=======================================================================================" >> $LOG_FILE
+tail -20 /archive/log/emsrestapi/emsrestapi.log
 
+echo "======================================================================================="
 
-echo "***EMS-MESSAGES-LOG_SNIPPET***" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo "***EMS-FEATURE-LIST_SNIPPET***"
+echo "---------------------------------------------------------------------------------------"
 
-grep -i "Drop" /var/log/messages | tail -10 >> $LOG_FILE
+cat /archive/log/ems/ems.log | grep -i featureList  | head -1
+echo "---------------------------------------------------------------------------------------"
+cat /archive/log/ems/ems.log | grep -i featureList  | tail -1
 
-grep -i "ERROR" /var/log/messages | tail -5 >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------"
 
-echo "=======================================================================================" >> $LOG_FILE
+echo "======================================================================================="
 
+echo "***SNMP-SETUP-SNIPPET***"
+echo "---------------------------------------------------------------------------------------"
+cat /etc/snmp/snmpd.conf | grep .1 | grep view | grep -v all | grep -v roview |grep -v rwview
+echo "---------------------------------------------------------------------------------------"
 
+awk '$1 == "com2sec" {$4="[REDACTED]"; print}' /etc/snmp/snmpd.conf
+echo "---------------------------------------------------------------------------------------"
+cat /etc/snmp/snmpd.conf | grep group
+echo "======================================================================================="
 
+echo "CURRENT SNMPv3 USERS"
+echo "---------------------------------------------------------------------------------------"
+echo "rouser\| rwuser count"
+cat /etc/snmp/snmpd.conf | grep "rouser\| rwuser" | wc -l
+echo "---------------------------------------------------------------------------------------"
+echo " Specific Users: "
+cat /etc/snmp/snmpd.conf | grep "rouser\| rwuser"
+echo "======================================================================================="
+echo
+echo "usmUser  count"
+cat /var/lib/net-snmp/snmpd.conf | grep -i usmUser | wc -l
+echo "---------------------------------------------------------------------------------------"
+echo "SNMPv3 key material omitted for security"
+echo "---------------------------------------------------------------------------------------"
 
-echo "***EMS-REST-API-LOG_SNIPPET***" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo "======================================================================================="
+echo "***SNMP-SERVICES-INFO***"
+echo "---------------------------------------------------------------------------------------"
+echo "***SNMP-SERVICE***"
 
-tail -20 /archive/log/emsrestapi/emsrestapi.log >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------"
+systemctl --no-pager status snmpd -n 5
+echo "---------------------------------------------------------------------------------------"
+echo "***EMS-USERS-INFO***"
+echo "---------------------------------------------------------------------------------------"
+echo "***Current-Logged-IN***"
+who
+echo "---------------------------------------------------------------------------------------"
+cat /etc/passwd
+echo "---------------------------------------------------------------------------------------"
 
-echo "=======================================================================================" >> $LOG_FILE
-
-
-
-
-echo "***EMS-FEATURE-LIST_SNIPPET***" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-
-cat /archive/log/ems/ems.log | grep -i featureList  | head -1 >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cat /archive/log/ems/ems.log | grep -i featureList  | tail -1 >> $LOG_FILE
-
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-
-echo "=======================================================================================" >> $LOG_FILE
-
-
-
-
-
-
-
-
-echo "***SNMP-SETUP-SNIPPET***" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cat /etc/snmp/snmpd.conf | grep .1 | grep view | grep -v all | grep -v roview |grep -v rwview  >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-
-cat /etc/snmp/snmpd.conf | grep com2sec >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cat /etc/snmp/snmpd.conf | grep group >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
-
-
-echo "CURRENT SNMPv3 USERS" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------">> $LOG_FILE
-echo "rouser\| rwuser count" >> $LOG_FILE
-cat /etc/snmp/snmpd.conf | grep "rouser\| rwuser" | wc -l >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------">> $LOG_FILE
-echo " Specific Users: " >> $LOG_FILE
-cat /etc/snmp/snmpd.conf | grep "rouser\| rwuser" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
-echo | tee -a "$LOG_FILE"
-echo "usmUser  count" >> $LOG_FILE
-cat /var/lib/net-snmp/snmpd.conf | grep -i usmUser | wc -l >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------">> $LOG_FILE
-cat /var/lib/net-snmp/snmpd.conf | grep -i usmUser >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------">> $LOG_FILE
-
-echo "=======================================================================================" >> $LOG_FILE
-echo "***SNMP-SERVICES-INFO***" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "***SNMP-SERVICE***" >> $LOG_FILE
-systemctl status snmpd  | grep "Active\b" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-systemctl status snmpd >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "***EMS-USERS-INFO***" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "***Current-Logged-IN***" >> $LOG_FILE
-who >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cat /etc/passwd >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
-
-
-echo "***EMS-SSH-CONFIG-SNIPPET***" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cat /etc/ssh/sshd_config | grep -i "PermitRootLogin\|PasswordAuthentication\|PubkeyAuthentication\|AuthorizedKeysFile"  >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo "***EMS-SSH-CONFIG-SNIPPET***"
+echo "---------------------------------------------------------------------------------------"
+cat /etc/ssh/sshd_config | grep -i "PermitRootLogin\|PasswordAuthentication\|PubkeyAuthentication\|AuthorizedKeysFile"
+echo "---------------------------------------------------------------------------------------"
 
 }
 
-
 network_details()
 {
-echo >> "$LOG_FILE"
-echo "9.NETWORK DETAILS" >> $LOG_FILE
-echo >> $LOG_FILE
-echo "*NMCLI DEVICE STATUS" >> $LOG_FILE
-nmcli device status >> $LOG_FILE
-echo >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo
+echo "9.NETWORK DETAILS"
+echo
+echo "*NMCLI DEVICE STATUS"
+nmcli device status
+echo
+echo "---------------------------------------------------------------------------------------"
 
-echo >> $LOG_FILE
-echo "*NMCLI CONNECTION" >> $LOG_FILE
-nmcli connection >> $LOG_FILE
-echo >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo
+echo "*NMCLI CONNECTION"
+nmcli connection
+echo
+echo "---------------------------------------------------------------------------------------"
 
-echo "=======================================================================================" >> $LOG_FILE
+echo "======================================================================================="
 
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cd /etc/sysconfig/network-scripts
-ls -ltrh >> $LOG_FILE
-echo >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo >> $LOG_FILE
-echo "*MGMT-HW*" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-mgmt | grep "DEVICE\|NAME" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-mgmt | grep "HWADDR\|MACADDR" >> $LOG_FILE
-echo "*IPADDR/NETMASK/GATEWAY-mgmt*" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-mgmt | grep "IPADDR" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-mgmt | grep "NETMASK" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-mgmt | grep "GATEWAY" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eno1 | grep "DEVICE\|NAME" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eno1 | grep "HWADDR\|MACADDR" >> $LOG_FILE
-echo "*IPADDR/NETMASK/GATEWAY-eno1*" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eno1 | grep "IPADDR" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eno1 | grep "NETMASK" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eno1 | grep "GATEWAY" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eno2 | grep "DEVICE\|NAME" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eno2 | grep "HWADDR\|MACADDR" >> $LOG_FILE
-echo "*IPADDR/NETMASK/GATEWAY-eno2*" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eno2 | grep "IPADDR" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eno2 | grep "NETMASK" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eno2 | grep "GATEWAY" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
+echo "---------------------------------------------------------------------------------------"
+echo "***NETWORK CONFIGURATION***"
+for iface in mgmt eno1 eno2 eth0 eth1 nic0 nic1; do
+    cfg="/etc/sysconfig/network-scripts/ifcfg-$iface"
+    if [[ -r "$cfg" ]]; then
+        echo "--- $iface ---"
+        grep -E '^[[:space:]]*(DEVICE|NAME|HWADDR|MACADDR|IPADDR[0-9]*|NETMASK[0-9]*|PREFIX[0-9]*|GATEWAY[0-9]*|BOOTPROTO|ONBOOT|MTU)=' "$cfg"
+    fi
+done
 
+echo "***NETWORK-STATS***"
+ip address
+echo "---------------------------------------------------------------------------------------"
+echo "*ROTUING-INFO*"
+ip route
+echo "---------------------------------------------------------------------------------------"
+echo "*ARP-TABLE*"
+ip neigh show
+echo "======================================================================================="
+echo "***INTERFACE LINK DETAILS***"
+for iface in eth0 eth1 mgmt eno1 eno2 nic0 nic1; do
+    if [[ -d "/sys/class/net/$iface" ]]; then
+        echo "--- $iface ---"
+        ethtool "$iface"
+    fi
+done
 
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "*MGMT0-VM*" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eth0 | grep "DEVICE\|NAME" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eth0 | grep "HWADDR\|MACADDR" >> $LOG_FILE
-echo "*IPADDR/NETMASK/GATEWAY-eth0 *" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eth0 | grep "IPADDR" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eth0 | grep "NETMASK" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eth0 | grep "GATEWAY" >> $LOG_FILE
-echo "=========================================================================" >> $LOG_FILE
-
-echo "*MGMT1-VM*" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eth1| grep "DEVICE\|NAME" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eth1 | grep "HWADDR\|MACADDR" >> $LOG_FILE
-echo "*IPADDR/NETMASK/GATEWAY-eth1*" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eth1 | grep "IPADDR" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eth1 | grep "NETMASK" >> $LOG_FILE
-cat /etc/sysconfig/network-scripts/ifcfg-eth1 | grep "GATEWAY" >> $LOG_FILE
-
-echo "=======================================================================================" >> $LOG_FILE
-
-echo "***NETWORK-STATS***" >> $LOG_FILE
-ip address >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-ifconfig -a >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "*ROTUING-INFO*" >> $LOG_FILE
-ip route >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-route >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "*ARP-TABLE*" >> $LOG_FILE
-arp -a >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
-echo "*INTERFACE-CHECK-VM*" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cd /etc/sysconfig/network-scripts
-echo "*ETH-0*" >> $LOG_FILE
-cat ifcfg-eth0 >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-ethtool eth0 >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "*ETH-1*" >> $LOG_FILE
-cat ifcfg-eth1 >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-ethtool eth1 >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-
-
-
-
-echo "*INTERFACE-CHECK-COTS*" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cd /etc/sysconfig/network-scripts
-echo "*MGMT*" >> $LOG_FILE
-cat ifcfg-mgmt >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-
-echo "=======================================================================================" >> $LOG_FILE
-echo "*NIC-0*" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cat ifcfg-nic0 | grep "ADDR\|DEVICE" >> $LOG_FILE
-ethtool nic0 >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "*NIC-1*" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-cat ifcfg-nic1 | grep "ADDR\|DEVICE" >> $LOG_FILE
-ethtool nic1 >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-
-
-
-echo "=======================================================================================" >> $LOG_FILE
 }
 
 #MAIN
 
-clear
-echo "=======================================================================================" > $LOG_FILE
-echo "***$CURRENT_TIMESTAMP - START OF LOG***" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
-echo | tee -a "$LOG_FILE"
-echo "Script running, please wait" 
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
+echo "======================================================================================="
+echo "***$CURRENT_TIMESTAMP - START OF LOG***"
+echo "======================================================================================="
+echo
+echo "Script running, please wait" >&3 
+echo "---------------------------------------------------------------------------------------"
 
+system_information
 hardware_platform
 hardware_plat_details
 hardware_os
@@ -588,23 +508,17 @@ storage_info
 ems_details
 network_details
 
-clear
-echo | tee -a "$LOG_FILE"
+echo
  
+chmod 755 "$LOG_FILE"
 
-chmod 755 $LOG_FILE
-
-
-
-echo "This script has completed........" 
-echo | tee -a "$LOG_FILE"
-echo | tee -a "$LOG_FILE"
-echo "---------------------------------------------------------------------------------------" | tee -a "$LOG_FILE"
-echo "Log File  : $LOG_FILE" | tee -a $LOG_FILE
-echo "==============================================" | tee -a $LOG_FILE
+echo "This script has completed........"
+echo "This script has completed. Log file: $LOG_FILE" >&3 
+echo
+echo
+echo "---------------------------------------------------------------------------------------"
+echo "Log File  : $LOG_FILE"
+echo "=============================================="
 
 exit 0;
-
-
-
 

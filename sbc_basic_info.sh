@@ -79,7 +79,7 @@ exec >> "$LOG_FILE" 2>&1
 system_information()
 {
 echo "============================================================"
-echo "                  SYSTEM INFORMATION"
+echo "                  SBC SYSTEM INFORMATION"
 echo "============================================================"
 echo "Date                 : $CURRENT_TIMESTAMP"
 echo "Hostname             : $HOST_NAME"
