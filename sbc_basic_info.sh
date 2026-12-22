@@ -19,6 +19,11 @@ theSerial=$(dmidecode -t system | grep Serial | awk '{print $3}')
 IP_VM=$(ip addr show eth0 2>/dev/null | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
 IP_HW=$(ip addr show mgmt 2>/dev/null | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
 
+manufacturer=$(dmidecode -s system-manufacturer 2>/dev/null)
+product_name=$(dmidecode -s system-product-name 2>/dev/null)
+platform_type=$(awk -F= '$1=="PLATFORM_TYPE" {print $2; exit}' /opt/bnet/release_info 2>/dev/null)
+
+
 postgres_version=$(psql --version 2>/dev/null | awk '{print $3}')
 
 git_version=$(git --version 2>/dev/null | awk '{print $3}')
@@ -61,6 +66,9 @@ git_version="${git_version:-NA}"
 postgres_version="${postgres_version:-NA}"
 java_version="${java_version:-NA}"
 kernel_version="${kernel_version:-NA}"
+manufacturer="${manufacturer:-NA}"
+product_name="${product_name:-NA}"
+platform_type="${platform_type:-NA}"
 
 LOG_FILE="/tmp/${HOST_NAME}-${theSerial:-NA}-${IP_VM}-${IP_HW}-${bn_software}-${bn_osversion}-$(date +'%Y_%m_%d_%H_%M_%S').txt"
 
@@ -82,6 +90,9 @@ echo "BorderNet Software   : $bn_software"
 echo "Operating System     : $bn_osversion"
 echo "CPU Count            : $cpu"
 echo "Installed Memory     : $memory"
+echo "Manufacturer         : $manufacturer"
+echo "Platform Type        : $platform_type"
+echo "Product Name         : $product_name"
 echo "Kernel Version       : $kernel_version"
 echo "PostgreSQL Version   : $postgres_version"
 echo "Git Version          : $git_version"
