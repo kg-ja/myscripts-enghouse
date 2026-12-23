@@ -62,6 +62,8 @@ product_name="${product_name:-NA}"
 
 LOG_FILE=/tmp/$HOST_NAME-$EMSROLE-$theSerial-$IP_VM-$IP_HW-$bnemssoftware-$bnems_osversion-$(date +"%Y_%m_%d_%I_%M_%p").txt
 
+
+
 # Preserve terminal output for progress messages, then log stdout and stderr.
 exec 3>&1
 exec >> "$LOG_FILE" 2>&1

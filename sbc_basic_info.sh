@@ -72,6 +72,7 @@ platform_type="${platform_type:-NA}"
 
 LOG_FILE="/tmp/${HOST_NAME}-${theSerial:-NA}-${IP_VM}-${IP_HW}-${bn_software}-${bn_osversion}-$(date +'%Y_%m_%d_%H_%M_%S').txt"
 
+
 # Preserve terminal output for progress messages, then log stdout and stderr.
 exec 3>&1
 exec >> "$LOG_FILE" 2>&1
