@@ -18,6 +18,10 @@ IP_HW=$(ip addr show eno1 2>/dev/null | grep "inet\b" | awk '{print $2}' | cut -
 manufacturer=$(dmidecode -s system-manufacturer 2>/dev/null)
 product_name=$(dmidecode -s system-product-name 2>/dev/null)
 
+couchbase_version=$(/opt/couchbase/bin/couchbase-server --version 2>/dev/null | awk '{print $3, $4}')
+
+
+
 java_version=$(java -version 2>&1 | awk -F '"' '/version/ {print $2; exit}')
 
 kernel_version=$(uname -r)
@@ -58,6 +62,7 @@ java_version="${java_version:-NA}"
 kernel_version="${kernel_version:-NA}"
 manufacturer="${manufacturer:-NA}"
 product_name="${product_name:-NA}"
+couchbase_version="${couchbase_version:-NA}"
 
 
 LOG_FILE=/tmp/$HOST_NAME-$EMSROLE-$theSerial-$IP_VM-$IP_HW-$bnemssoftware-$bnems_osversion-$(date +"%Y_%m_%d_%I_%M_%p").txt
@@ -85,6 +90,7 @@ echo "CPU Count            : $cpu"
 echo "Installed Memory     : $memory"
 echo "Manufacturer         : $manufacturer"
 echo "Product Name         : $product_name"
+echo "Couchbase Version    : $couchbase_version"
 echo "Kernel Version       : $kernel_version"
 echo "Java Version         : $java_version"
 echo "============================================================"
