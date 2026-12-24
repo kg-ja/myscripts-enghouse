@@ -1083,11 +1083,18 @@ network_details
 
 chmod 755 $LOG_FILE
 
-echo "This script has completed........" 
-echo | tee -a "$LOG_FILE"
-echo | tee -a "$LOG_FILE"
-echo "---------------------------------------------------------------------------------------" 
-echo "Log File  : $LOG_FILE" 
-echo "=============================================="
+{
+    echo
+    echo "============================================================"
+    echo "             SCRIPT COMPLETED"
+    echo "============================================================"
+    echo "Hostname       : $HOST_NAME"
+    echo "Start Time     : $CURRENT_TIMESTAMP"
+    echo "Completion Time: $(date)"
+    echo "Log File       : $LOG_FILE"
+    echo "============================================================"
+} | tee -a "$LOG_FILE" >&3
 
-exit 0;
+exec 3>&-
+
+exit 0
