@@ -6,16 +6,90 @@ umask 077
 
 CURRENT_TIMESTAMP=$(date)
 HOST_NAME=$(hostname)
-theSerial=$(dmidecode -t system 2>/dev/null | grep Serial | awk '{print $3}')
+theSerial=$(dmidecode -t system | grep Serial | awk '{print $3}')
 IP_VM=$(ip addr show eth0 2>/dev/null | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
+IP_HW=$(ip addr show mgmt 2>/dev/null | grep "inet\b" | awk '{print $2}' | cut -d/ -f1 | head -n1)
 
+manufacturer=$(dmidecode -s system-manufacturer 2>/dev/null)
+product_name=$(dmidecode -s system-product-name 2>/dev/null)
+platform_type=$(awk -F= '$1=="PLATFORM_TYPE" {print $2; exit}' /opt/bnet/release_info 2>/dev/null)
+
+
+postgres_version=$(psql --version 2>/dev/null | awk '{print $3}')
+
+git_version=$(git --version 2>/dev/null | awk '{print $3}')
+
+java_version=$(java -version 2>&1 | awk -F '"' '/version/ {print $2; exit}')
+
+kernel_version=$(uname -r)
+
+# Active BorderNet software version
+bn_software=$(/opt/bnet/scripts/swMgr Summary 2>/dev/null | tr '|' '\n' | awk -F= '$1=="ACTIVE_VERSION" {print $2; exit}')
+
+# Operating system name and version
+bn_osversion=$(source /etc/os-release && echo "$NAME $VERSION_ID" | tr -d ' ')
+
+# Total number of logical CPUs
+cpu=$(lscpu | awk '/^CPU\(s\):/ {print $2}')
+
+# Total installed memory
+memory=$(dmidecode -t memory 2>/dev/null | awk '
+/^[[:space:]]*Size:/ {
+    if ($2 ~ /^[0-9]+([.][0-9]+)?$/) {
+        if ($3 == "MB") total_mb += $2
+        else if ($3 == "GB") total_mb += $2 * 1024
+        else if ($3 == "TB") total_mb += $2 * 1024 * 1024
+    }
+}
+END {
+    if (total_mb > 0)
+        printf "%.2fGB", total_mb / 1024
+}')
+
+# Default values if information is unavailable
 IP_VM="${IP_VM:-NA}"
+IP_HW="${IP_HW:-NA}"
+bn_software="${bn_software:-NA}"
+bn_osversion="${bn_osversion:-NA}"
+cpu="${cpu:-NA}"
+memory="${memory:-NA}"
+git_version="${git_version:-NA}"
+postgres_version="${postgres_version:-NA}"
+java_version="${java_version:-NA}"
+kernel_version="${kernel_version:-NA}"
+manufacturer="${manufacturer:-NA}"
+product_name="${product_name:-NA}"
+platform_type="${platform_type:-NA}"
 
-LOG_FILE="/tmp/aws-resource-discovery-$HOST_NAME-$IP_VM-$IP_HW-$(date +"%Y_%m_%d_%I_%M_%p").txt"
+LOG_FILE="/tmp/aws-resource-discovery-$HOST_NAME-$IP_VM-$IP_HW-${bn_software}-${bn_osversion}$(date +"%Y_%m_%d_%I_%M_%p").txt"
 
 # ============================================================
 # HARDWARE AND SOFTWARE INFORMATION
 # ============================================================
+
+system_information()
+{
+echo "============================================================"
+echo "                  SBC SYSTEM INFORMATION"
+echo "============================================================"
+echo "Date                 : $CURRENT_TIMESTAMP"
+echo "Hostname             : $HOST_NAME"
+echo "Serial Number        : $theSerial"
+echo "VM Management IP     : $IP_VM"
+echo "HW Management IP     : $IP_HW"
+echo "BorderNet Software   : $bn_software"
+echo "Operating System     : $bn_osversion"
+echo "CPU Count            : $cpu"
+echo "Installed Memory     : $memory"
+echo "Manufacturer         : $manufacturer"
+echo "Platform Type        : $platform_type"
+echo "Product Name         : $product_name"
+echo "Kernel Version       : $kernel_version"
+echo "PostgreSQL Version   : $postgres_version"
+echo "Git Version          : $git_version"
+echo "Java Version         : $java_version"
+echo "============================================================"
+}
 
 hardware_platform()
 {
@@ -23,10 +97,6 @@ hardware_platform()
 echo "1. HARDWARE BASIC INFO"
 echo
 echo "======================================================================================="
-echo "Date: $CURRENT_TIMESTAMP"
-echo "Hostname: $HOST_NAME"
-echo "VM MGMT IP: $IP_VM"
-echo "---------------------------------------------------------------------------------------"
 echo "HW/VM -SBC-License-Platform-Details"
 
 dmidecode -t system | grep Manufacturer
@@ -49,94 +119,10 @@ echo "--------------------------------------------------------------------------
 echo
 echo "---------------------------------------------------------------------------------------"
 
-/opt/bnet/bin/bnetscs -ver
-
-echo
-echo "======================================================================================="
-echo
-
-}
-
-hardware_plat_details()
-
-{
-echo >> "$LOG_FILE"
-
-echo "2.HARDWARE-PLATFORM-INFORMATION" >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-
-echo "***CPU-INFO***" >> $LOG_FILE
-lscpu >> $LOG_FILE
-
-echo "=======================================================================================" >> $LOG_FILE
-echo "***MEMORY-PRINTOUT***" >> $LOG_FILE
-#echo | tee -a "$LOG_FILE"
-#dmidecode -t memory | grep -i 'Size:' | grep -v 'No Module Installed' | grep -i 'MB'  | awk '{sum += $2} END {print sum, "MB"}' >> $LOG_FILE
-#echo | tee -a "$LOG_FILE"
-#dmidecode -t memory | grep -i 'Size:' | grep -v 'No Module Installed' | grep -i 'GB'  | awk '{sum += $2} END {print sum, "GB"}' >> $LOG_FILE
-#echo | tee -a "$LOG_FILE"
-#$echo | tee -a "$LOG_FILE"
-
-dmidecode -t memory | awk '
-/^[[:space:]]*Size:/ {
-    if ($2 ~ /^[0-9]+([.][0-9]+)?$/) {
-        if ($3 == "MB") total_mb += $2
-        else if ($3 == "GB") total_mb += $2 * 1024
-        else if ($3 == "TB") total_mb += $2 * 1024 * 1024
-    }
-}
-END {
-    printf "Total Installed Memory: %.2f GB\n", total_mb / 1024
-}' >> "$LOG_FILE"
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-free -h >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-free -k >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
 
 }
 
 
-hardware_os()
-
-{
-echo >> "$LOG_FILE"
-echo "3.SOFTWARE OS KERNEL DETAILS" >> $LOG_FILE
-cd /opt/bnet
-ls -ltrh >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-
-echo "***OS-RELEASE***" >> $LOG_FILE
-echo "/etc/redhat-release" >> $LOG_FILE
-cat /etc/redhat-release >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "/etc/os-release" >> $LOG_FILE
-cat /etc/os-release >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "/etc/centos-release" >> $LOG_FILE
-cat /etc/centos-release >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
-
-echo "***KERNEL-VERSION ACTIVE***" >> $LOG_FILE
-uname -r >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "***LIST-ALL-KERNEL-VERSIONS***" >> $LOG_FILE
-ls -l /boot/vmlinuz* >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
-
-
-echo "***JAVA-VERSION***" >> $LOG_FILE
-java -version >> "$LOG_FILE" 2>&1
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
-
-echo "***KEXEC-VERSION***" >> $LOG_FILE
-rpm -qa | grep kexec >> $LOG_FILE
-echo "---------------------------------------------------------------------------------------" >> $LOG_FILE
-echo "=======================================================================================" >> $LOG_FILE
-}
 
 # ============================================================
 # DETECT EC2 INSTANCE AND REGION
@@ -431,11 +417,9 @@ echo
 
 echo "Collecting hardware and software information..."
 
-hardware_platform > "$LOG_FILE" 2>&1
+system_information > "$LOG_FILE" 2>&1
 
-hardware_plat_details >> "$LOG_FILE" 2>&1
-
-hardware_os >> "$LOG_FILE" 2>&1
+hardware_platform >> "$LOG_FILE" 2>&1
 
 if ! command -v aws >/dev/null 2>&1; then
 
